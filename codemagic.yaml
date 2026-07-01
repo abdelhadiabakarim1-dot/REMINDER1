@@ -1,0 +1,62 @@
+workflows:
+  android-workflow:
+    name: rEMINDER Android Build
+    max_build_duration: 60
+    instance_type: linux_x2
+
+    environment:
+      # في Codemagic: Environment Variables → أنشئ Group اسمها "gemini_credentials"
+      # وحط فيها GEMINI_API_KEY (خليها Secure). لو مش محتاج المفتاح الحقيقي احذف السطر ده.
+      groups:
+        - gemini_credentials
+      java: 21
+
+    scripts:
+      - name: Create .env file with Gemini API key
+        script: |
+          # ينشئ ملف .env المطلوب من Secrets Gradle Plugin
+          echo "GEMINI_API_KEY=${GEMINI_API_KEY:-MY_GEMINI_API_KEY}" > .env
+
+      - name: Generate debug.keystore
+        script: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Generate Gradle Wrapper
+        script: |
+          # المشروع مصدّر من Google AI Studio بدون gradlew، فبنولّده هنا
+          # باستخدام Gradle المثبت أصلًا على السيرفر
+          gradle wrapper
+          chmod +x ./gradlew
+
+      - name: Build debug APK
+        script: |
+          ./gradlew assembleDebug --stacktrace
+
+      # لبناء نسخة release موقّعة، فعّل الخطوة دي بعد ما تضيف
+      # KEYSTORE_PATH, STORE_PASSWORD, KEY_PASSWORD كمتغيرات Secure في Codemagic،
+      # وترفع ملف my-upload-key.jks كـ Encrypted file.
+      # - name: Build release APK
+      #   script: |
+      #     ./gradlew assembleRelease --stacktrace
+
+    artifacts:
+      - app/build/outputs/**/*.apk
+      - app/build/outputs/**/mapping.txt
+
+    publishing:
+      email:
+        recipients:
+          - your-email@example.com
+        notify:
+          success: true
+          failure: true
